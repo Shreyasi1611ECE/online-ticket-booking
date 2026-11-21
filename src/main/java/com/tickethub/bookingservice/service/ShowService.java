@@ -51,6 +51,19 @@ public class ShowService {
                 .orElseThrow(() ->
                         new ResourceNotFoundException(
                                 "Venue not found with id: " + request.getVenueId()));
+        boolean overlappingShow =
+                showRepository
+                        .existsByVenue_IdAndStartTimeLessThanAndEndTimeGreaterThan(
+                                venue.getId(),
+                                request.getEndTime(),
+                                request.getStartTime()
+                        );
+
+        if (overlappingShow) {
+            throw new IllegalArgumentException(
+                    "Venue already has a show scheduled during this time"
+            );
+        }
 
         Show show = new Show();
         show.setEvent(event);

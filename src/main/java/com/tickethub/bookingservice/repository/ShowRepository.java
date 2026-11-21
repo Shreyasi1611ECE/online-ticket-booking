@@ -12,5 +12,10 @@ import java.time.LocalDateTime;
 public interface ShowRepository extends
         JpaRepository<Show, Long>,
         JpaSpecificationExecutor<Show> {
+    boolean existsByVenue_IdAndStartTimeLessThanAndEndTimeGreaterThan(
+            Long venueId,
+            LocalDateTime newEndTime,
+            LocalDateTime newStartTime
+    );
 
 }
