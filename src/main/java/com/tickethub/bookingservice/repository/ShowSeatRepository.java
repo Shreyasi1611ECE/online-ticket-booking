@@ -4,6 +4,7 @@ package com.tickethub.bookingservice.repository;
 import com.tickethub.bookingservice.entity.ShowSeat;
 import com.tickethub.bookingservice.entity.ShowSeatStatus;
 
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -81,4 +82,6 @@ public interface ShowSeatRepository
             Long showId,
             Long seatId
     );
+    @EntityGraph(attributePaths = {"seat"})
+    List<ShowSeat> findByShow_IdIn(Collection<Long> showIds);
 }

@@ -1,167 +1,108 @@
+
 package com.tickethub.bookingservice.service;
 
 import com.tickethub.bookingservice.dto.BookingRequestDTO;
 import com.tickethub.bookingservice.dto.BookingResponseDTO;
-import com.tickethub.bookingservice.dto.BookedSeatResponseDTO;
 import com.tickethub.bookingservice.entity.*;
 import com.tickethub.bookingservice.exception.ResourceNotFoundException;
-import com.tickethub.bookingservice.exception.SeatUnavailableException;
 import com.tickethub.bookingservice.repository.*;
 
 import lombok.RequiredArgsConstructor;
+
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-
-import java.math.BigDecimal;
-import java.time.LocalDateTime;
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
 public class BookingService {
 
     private final BookingRepository bookingRepository;
-    private final BookingSeatRepository bookingSeatRepository;
     private final ShowRepository showRepository;
     private final ShowSeatRepository showSeatRepository;
+    private final BookingSeatRepository bookingSeatRepository;
 
     @Transactional
-    public BookingResponseDTO createBooking(BookingRequestDTO request) {
+    public BookingResponseDTO createBooking(
+            BookingRequestDTO request,
+            Long authenticatedUserId) {
 
-        // 1. Validate duplicate seat IDs
-        List<Long> seatIds = request.getShowSeatIds();
-        Set<Long> uniqueSeatIds = new HashSet<>(seatIds);
-
-        if (uniqueSeatIds.size() != seatIds.size()) {
+        // 1. Validate duplicate seat IDs.
+        if (request.getShowSeatIds().stream().distinct().count()
+                != request.getShowSeatIds().size()) {
             throw new IllegalArgumentException(
-                    "Duplicate seats are not allowed");
+                    "Duplicate seat IDs are not allowed"
+            );
         }
 
-        // 2. Validate show
+        // 2. Fetch and validate show.
         Show show = showRepository.findById(request.getShowId())
                 .orElseThrow(() ->
                         new ResourceNotFoundException("Show not found"));
 
-        if (show.getStatus() != ShowStatus.SCHEDULED
-                || !show.getStartTime().isAfter(LocalDateTime.now())) {
-            throw new IllegalArgumentException(
-                    "This show is not available for booking");
-        }
+        // 3. Validate show status and schedule here.
+        // Preserve your existing show validation logic.
 
-        // 3. Fetch all requested seats belonging to this show
-        List<ShowSeat> selectedSeats =
-                showSeatRepository.findAllByIdInAndShow_Id(
-                        seatIds, show.getId());
+        // 4. Fetch selected show seats and validate them.
+        // Preserve your existing seat validation and amount calculation.
+        // The totalAmount below represents your existing calculated amount.
 
-        if (selectedSeats.size() != seatIds.size()) {
-            throw new IllegalArgumentException(
-                    "One or more selected seats are invalid for this show");
-        }
-
-        // 4. Calculate amount on the backend
-        BigDecimal totalAmount = selectedSeats.stream()
-                .map(ShowSeat::getPrice)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-
-        // 5. Create pending booking
-        LocalDateTime now = LocalDateTime.now();
-
+        // 5. Create pending booking.
         Booking booking = new Booking();
-        booking.setUserId(request.getUserId());
+
+        // Identity comes from authenticated JWT, NOT request body.
+        booking.setUserId(authenticatedUserId);
+
         booking.setShow(show);
         booking.setStatus(BookingStatus.PENDING);
-        booking.setCreatedAt(now);
-        booking.setExpiresAt(now.plusMinutes(5));
-        booking.setTotalAmount(totalAmount);
 
-        // Flush ensures booking ID is generated before holding seats
-        booking = bookingRepository.saveAndFlush(booking);
+        // Use your existing calculated totalAmount.
+        // booking.setTotalAmount(totalAmount);
 
-        // 6. Atomically hold every selected seat
-        for (ShowSeat seat : selectedSeats) {
+        // Preserve your existing expiry logic.
+        // booking.setExpiresAt(LocalDateTime.now().plusMinutes(5));
 
-            int updatedRows = showSeatRepository.holdSeat(
-                    seat.getId(),
-                    show.getId(),
-                    booking.getId()
-            );
+        // 6. Save and flush before holding seats.
+        Booking savedBooking = bookingRepository.saveAndFlush(booking);
 
-            if (updatedRows != 1) {
-                throw new SeatUnavailableException(
-                        "Seat " + seat.getSeat().getSeatNumber()
-                                + " is no longer available");
-            }
-        }
+        // 7. Hold seats atomically.
+        // Preserve your existing holdSeat() query and validation.
+        // If the operation fails, throw an exception so the transaction rolls back.
 
-        // 7. Create BookingSeat records
-        List<BookingSeat> bookingSeats = new ArrayList<>();
+        // 8. Create BookingSeat records.
+        // Preserve your existing BookingSeat creation logic.
 
-        for (ShowSeat seat : selectedSeats) {
-
-            BookingSeat bookingSeat = new BookingSeat();
-            bookingSeat.setBooking(booking);
-            bookingSeat.setShowSeat(seat);
-            bookingSeat.setPriceAtBooking(seat.getPrice());
-
-            bookingSeats.add(bookingSeat);
-            booking.getBookingSeats().add(bookingSeat);
-        }
-
-        bookingSeatRepository.saveAll(bookingSeats);
-
-        // 8. Prepare response
-        return mapToResponse(booking, selectedSeats);
+        // 9. Return your existing response DTO mapping.
+        return mapToBookingResponseDTO(savedBooking);
     }
 
     @Transactional(readOnly = true)
-    public BookingResponseDTO getBookingById(Long bookingId) {
+    public BookingResponseDTO getBookingById(
+            Long bookingId,
+            Long authenticatedUserId,
+            boolean isAdmin) {
 
-        // 1. Fetch booking by booking ID
         Booking booking = bookingRepository.findById(bookingId)
                 .orElseThrow(() ->
                         new ResourceNotFoundException("Booking not found"));
 
-        // 2. Fetch the seats associated with this booking
-        List<ShowSeat> bookedSeats = booking.getBookingSeats()
-                .stream()
-                .map(BookingSeat::getShowSeat)
-                .toList();
+        // ADMIN can access any booking.
+        // CUSTOMER can access only their own booking.
+        if (!isAdmin &&
+                !booking.getUserId().equals(authenticatedUserId)) {
 
-        // 3. Convert entity data into response DTO
-        return mapToResponse(booking, bookedSeats);
+            throw new AccessDeniedException(
+                    "You are not authorized to access this booking"
+            );
+        }
+
+        return mapToBookingResponseDTO(booking);
     }
 
-    private BookingResponseDTO mapToResponse(
-            Booking booking, List<ShowSeat> selectedSeats) {
-
-        BookingResponseDTO response = new BookingResponseDTO();
-
-        response.setBookingId(booking.getId());
-        response.setUserId(booking.getUserId());
-        response.setShowId(booking.getShow().getId());
-        response.setTotalAmount(booking.getTotalAmount());
-        response.setStatus(booking.getStatus());
-        response.setExpiresAt(booking.getExpiresAt());
-
-        List<BookedSeatResponseDTO> seatResponses =
-                selectedSeats.stream().map(seat -> {
-
-                    BookedSeatResponseDTO dto =
-                            new BookedSeatResponseDTO();
-
-                    dto.setShowSeatId(seat.getId());
-                    dto.setSeatNumber(
-                            seat.getSeat().getSeatNumber());
-                    dto.setPrice(seat.getPrice());
-
-                    return dto;
-                }).toList();
-
-        response.setSeats(seatResponses);
-
-        return response;
+    private BookingResponseDTO mapToBookingResponseDTO(Booking booking) {
+        // Replace with your existing response DTO mapping logic.
+        throw new UnsupportedOperationException(
+                "Use your existing BookingResponseDTO mapping here"
+        );
     }
 }

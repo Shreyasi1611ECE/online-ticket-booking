@@ -5,6 +5,7 @@ import com.tickethub.bookingservice.exception.ResourceNotFoundException;
 import com.tickethub.bookingservice.service.ShowSeatService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -20,6 +21,7 @@ public class ShowSeatController {
     }
 
     @PostMapping("/seat-inventory")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<List<ShowSeatResponseDTO>> generateInventory(
             @PathVariable Long showId)
             throws ResourceNotFoundException {

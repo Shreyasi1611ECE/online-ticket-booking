@@ -11,10 +11,6 @@ import java.util.List;
 @Setter
 public class BookingRequestDTO {
 
-    @NotNull(message = "User ID is required")
-    @Positive(message = "User ID must be positive")
-    private Long userId;
-
     @NotNull(message = "Show ID is required")
     @Positive(message = "Show ID must be positive")
     private Long showId;

@@ -10,6 +10,8 @@ import lombok.RequiredArgsConstructor;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -19,26 +21,46 @@ public class BookingController {
 
     private final BookingService bookingService;
 
-    // Create a new booking
     @PostMapping
+    @PreAuthorize("hasRole('CUSTOMER')")
     public ResponseEntity<BookingResponseDTO> createBooking(
-            @Valid @RequestBody BookingRequestDTO requestDTO) {
+            @Valid @RequestBody BookingRequestDTO request,
+            Authentication authentication) {
+
+        Long authenticatedUserId =
+                Long.valueOf(authentication.getName());
 
         BookingResponseDTO response =
-                bookingService.createBooking(requestDTO);
+                bookingService.createBooking(
+                        request,
+                        authenticatedUserId
+                );
 
         return ResponseEntity
                 .status(HttpStatus.CREATED)
                 .body(response);
     }
 
-    // Get booking details by booking ID
     @GetMapping("/{bookingId}")
+    @PreAuthorize("hasAnyRole('CUSTOMER', 'ADMIN')")
     public ResponseEntity<BookingResponseDTO> getBookingById(
-            @PathVariable Long bookingId) {
+            @PathVariable Long bookingId,
+            Authentication authentication) {
+
+        Long authenticatedUserId =
+                Long.valueOf(authentication.getName());
+
+        boolean isAdmin = authentication.getAuthorities()
+                .stream()
+                .anyMatch(authority ->
+                        authority.getAuthority().equals("ROLE_ADMIN"));
 
         BookingResponseDTO response =
-                bookingService.getBookingById(bookingId);
+                bookingService.getBookingById(
+                        bookingId,
+                        authenticatedUserId,
+                        isAdmin
+                );
 
         return ResponseEntity.ok(response);
     }
